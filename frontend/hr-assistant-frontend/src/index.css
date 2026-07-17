@@ -1,0 +1,50 @@
+:root {
+  --bg: #f6f5f2;
+  --surface: #ffffff;
+  --ink: #22262b;
+  --ink-soft: #5b6570;
+  --navy: #2b3a55;
+  --navy-ink: #1e2942;
+  --sage: #4b7a6f;
+  --sage-soft: #e4ede9;
+  --gold: #c9a227;
+  --hairline: #e3e0d8;
+  --bubble-user: #2b3a55;
+  --bubble-assistant: #ffffff;
+
+  --font-display: 'Fraunces', serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: inherit;
+}
+
+button:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
