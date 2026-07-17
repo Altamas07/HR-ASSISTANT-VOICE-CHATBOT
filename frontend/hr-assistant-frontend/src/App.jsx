@@ -52,7 +52,7 @@ function TypingDots() {
 
 function MicIcon({ active }) {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+   <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
 
       <path
         d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Z"
@@ -121,21 +121,28 @@ const recognitionRef = useRef(null)
 const silenceTimerRef = useRef(null)
   const [generatingAudioIndex,setGeneratingAudioIndex] = useState(null)
 
+useEffect(() => {
 
+  if (scrollRef.current) {
 
-  useEffect(()=>{
+    scrollRef.current.scrollTop =
+      scrollRef.current.scrollHeight;
 
-    if(scrollRef.current){
+  }
 
-      scrollRef.current.scrollTop =
-      scrollRef.current.scrollHeight
+}, [messages, isSending]);
 
-    }
+useEffect(() => {
 
-  },[messages,isSending])
+  const timer = setTimeout(() => {
 
+    toggleRecording();
 
+  }, 800);
 
+  return () => clearTimeout(timer);
+
+}, []);
   async function sendMessage(){
 
     const text=input.trim()
@@ -211,72 +218,60 @@ const silenceTimerRef = useRef(null)
     }
 
   }
+async function sendVoiceMessage(text) {
 
-  async function sendVoiceMessage(text){
+  if (!text.trim() || isSending)
+    return;
 
-  if(!text.trim() || isSending)
-    return
+  setIsSending(true);
+  setError(null);
 
+  try {
 
-  setIsSending(true)
-  setError(null)
-
-
-  try{
-
-    const res = await fetch(API_URL,{
-      method:'POST',
-      headers:{
-        'Content-Type':'application/json'
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
       },
-      body:JSON.stringify({
-        message:text,
+      body: JSON.stringify({
+        message: text,
         conversationId
       })
-    })
+    });
 
+    if (!res.ok)
+      throw new Error();
 
-    if(!res.ok)
-      throw new Error()
+    const data = await res.json();
 
+    const newIndex = messages.length;
 
-    const data = await res.json()
-
-
-    const newIndex = messages.length
-
-
-    setMessages(prev=>[
+    setMessages(prev => [
       ...prev,
       {
-        role:'assistant',
-        content:data.message,
-        hidden:true
+        role: 'assistant',
+        content: data.message,
+        hidden: true
       }
-    ])
+    ]);
 
-
-    // directly speak response
-    speakMessage(data.message,newIndex)
-
+    await speakMessage(data.message, newIndex);
 
   }
-  catch(err){
+  catch (err) {
 
     setError(
-      "Couldn't reach the HR Assistant. Check backend."
-    )
+      "Couldn't reach the HR Assistant."
+    );
 
   }
-  finally{
+  finally {
 
-    setIsSending(false)
-    setVoiceMode(false)
+    setIsSending(false);
 
   }
 
 }
-
 
   function handleKeyDown(e){
 
@@ -289,127 +284,101 @@ const silenceTimerRef = useRef(null)
 
   }
 
+function toggleRecording() {
 
-function toggleRecording(){
+  // Don't start listening while AI is thinking or speaking
+  if (isSending || speakingIndex !== null)
+    return;
 
-  if(isRecording){
+  if (isRecording) {
 
-    recognitionRef.current?.stop()
-    return
+    recognitionRef.current?.stop();
+    return;
 
   }
-
 
   const SpeechRecognition =
     window.SpeechRecognition ||
-    window.webkitSpeechRecognition
+    window.webkitSpeechRecognition;
 
-
-  if(!SpeechRecognition){
+  if (!SpeechRecognition) {
 
     setError(
-      "Speech recognition not supported in this browser."
-    )
+      "Speech recognition is not supported in this browser."
+    );
 
-    return
-
-  }
-
-
-  const recognition = new SpeechRecognition()
-
-
-  recognition.continuous = true
-
-  recognition.interimResults = true
-
-  recognition.lang = "en-US"
-
-
-
-  let finalText = ""
-
-
-  recognition.onstart = ()=>{
-
-    setIsRecording(true)
-    setError(null)
+    return;
 
   }
 
+  const recognition = new SpeechRecognition();
 
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.lang = "en-US";
 
-  recognition.onresult = (event)=>{
+  let finalText = "";
 
+  recognition.onstart = () => {
 
-    clearTimeout(silenceTimerRef.current)
+    setIsRecording(true);
+    setError(null);
 
+  };
 
-    let transcript=""
+  recognition.onresult = (event) => {
 
+    clearTimeout(silenceTimerRef.current);
 
-    for(
-      let i=event.resultIndex;
-      i<event.results.length;
+    let transcript = "";
+
+    for (
+      let i = event.resultIndex;
+      i < event.results.length;
       i++
-    ){
+    ) {
 
-      transcript += event.results[i][0].transcript
+      transcript += event.results[i][0].transcript;
 
-    }
+      if (event.results[i].isFinal) {
 
-
-
-    finalText = transcript
-
-
-
-    // 2 seconds silence detection
-
-    silenceTimerRef.current =
-    setTimeout(()=>{
-
-
-      recognition.stop()
-
-
-      if(finalText.trim()){
-
-        setVoiceMode(true)
-
-        sendVoiceMessage(finalText)
+        finalText += event.results[i][0].transcript;
 
       }
 
+    }
 
-    },2000)
+    const textToSend = finalText.trim() || transcript.trim();
 
+    silenceTimerRef.current = setTimeout(() => {
 
+      if (!textToSend) return;
 
-  }
+      recognition.stop();
 
+      sendVoiceMessage(textToSend);
 
+    }, 700);
 
-  recognition.onerror = ()=>{
+  };
 
-    setIsRecording(false)
+  recognition.onerror = (event) => {
 
-  }
+    console.log(event.error);
 
+    setIsRecording(false);
 
+  };
 
-  recognition.onend = ()=>{
+  recognition.onend = () => {
 
-    setIsRecording(false)
+    setIsRecording(false);
 
-  }
+  };
 
+  recognitionRef.current = recognition;
 
-
-  recognitionRef.current=recognition
-
-
-  recognition.start()
+  recognition.start();
 
 }async function transcribeAudio(audioBlob){
 
@@ -459,94 +428,90 @@ function toggleRecording(){
 
   }
 
-}
-async function speakMessage(text,index){
+}async function speakMessage(text, index) {
 
-  if(speakingIndex===index){
+  if (speakingIndex === index) {
 
-    audioPlayerRef.current?.pause()
-    setSpeakingIndex(null)
-    return
+    audioPlayerRef.current?.pause();
+    setSpeakingIndex(null);
+    return;
 
   }
 
+  setGeneratingAudioIndex(index);
 
-  setGeneratingAudioIndex(index)
+  try {
 
-
-  try{
-
-
-    const res =
-    await fetch('/ai/tts',{
-      method:'POST',
-      headers:{
-        'Content-Type':'application/json'
+    const res = await fetch('/ai/tts', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
       },
-      body:JSON.stringify({
+      body: JSON.stringify({
         text
       })
-    })
+    });
 
+    if (!res.ok)
+      throw new Error();
 
-    if(!res.ok)
-      throw new Error()
+    const audioBlob = await res.blob();
 
+    const audioUrl = URL.createObjectURL(audioBlob);
 
-    const audioBlob =
-    await res.blob()
+    if (audioPlayerRef.current) {
 
-
-    const audioUrl =
-    URL.createObjectURL(audioBlob)
-
-
-    if(audioPlayerRef.current){
-
-      audioPlayerRef.current.pause()
+      audioPlayerRef.current.pause();
 
     }
 
+const audio = new Audio();
 
-    const audio =
-    new Audio(audioUrl)
+audio.preload = "auto";
 
+audio.src = audioUrl;
+    audioPlayerRef.current = audio;
 
-    audioPlayerRef.current=audio
+    setSpeakingIndex(index);
 
+    audio.onended = () => {
 
-    setSpeakingIndex(index)
+      setSpeakingIndex(null);
 
+      URL.revokeObjectURL(audioUrl);
 
-    audio.onended=()=>{
+      // Automatically listen again after speaking
+      setTimeout(() => {
 
-      setSpeakingIndex(null)
+        if (!isSending && !isRecording) {
 
-    }
+          toggleRecording();
 
+        }
 
-    audio.play()
+      }, 500);
 
+    };
 
+   audio.play().catch(console.error);
 
   }
-  catch(err){
+  catch (err) {
+
+    setSpeakingIndex(null);
 
     setError(
-      "Couldn't play that reply as audio. Check your Deepgram key and try again."
-    )
+      "Couldn't play that reply as audio."
+    );
 
   }
-  finally{
+  finally {
 
-    setGeneratingAudioIndex(null)
+    setGeneratingAudioIndex(null);
 
   }
 
 }
-
-
-
 function startNewConversation(){
 
   setConversationId(newConversationId())
@@ -837,48 +802,36 @@ error &&
 
 
 
-
 <footer className="composer">
 
+    <div className="voice-container">
 
-<button
+        <button
+            className={`mic-btn ${isRecording ? "recording" : ""}`}
+            onClick={toggleRecording}
+            disabled={isTranscribing || isSending}
+        >
+            <MicIcon active={isRecording} />
+        </button>
 
-className={`mic-btn ${
-isRecording ? "recording":""
-}`}
+        <div className="voice-status">
 
-onClick={toggleRecording}
+            {
+                isRecording
+                    ? "🎤 Listening..."
+                    : isSending
+                    ? "🤖 Thinking..."
+                    : speakingIndex !== null
+                    ? "🔊 Speaking..."
+                    : "🎙️ Voice Mode"
 
-disabled={isTranscribing || isSending}
+            }
 
->
+        </div>
 
-<MicIcon active={isRecording}/>
-
-</button>
-
-
-
-<div className="voice-status">
-
-{
-isTranscribing
-?
-"Listening..."
-:
-isSending
-?
-"Thinking..."
-:
-"Tap microphone and speak"
-}
-
-</div>
-
+    </div>
 
 </footer>
-
-
 
 
 <style>{`
@@ -929,91 +882,46 @@ align-items:center;
 gap:12px;
 
 }
-
 .voice-status{
 
-flex:1;
+font-size:16px;
+
+font-weight:600;
+
+color:#475569;
+
+text-align:center;
+
+}
+
+
+.mic-btn{
+
+width:80px;
+
+height:80px;
+
+border-radius:50%;
+
+border:none;
+
+background:linear-gradient(135deg,#2563eb,#4f46e5);
 
 display:flex;
-
-align-items:center;
 
 justify-content:center;
 
-font-size:15px;
-
-color:#64748b;
-
-font-weight:600;
-
-}
-
-.header h1{
-
-margin:0;
-font-size:21px;
-font-weight:700;
-
-}
-
-
-
-.header p{
-
-margin:4px 0;
-color:#64748b;
-font-size:13px;
-
-}
-
-
-
-
-.status{
-
-display:flex;
 align-items:center;
-gap:8px;
 
-color:#22c55e;
+cursor:pointer;
 
-font-size:12px;
-font-weight:600;
+color:white;
 
-}
+box-shadow:0 10px 35px rgba(37,99,235,.35);
 
-
-
-.status-dot{
-
-width:9px;
-height:9px;
-border-radius:50%;
-background:#22c55e;
-
-box-shadow:0 0 12px #22c55e;
+transition:.3s;
 
 }
-
-
-
-
-
-.chat{
-
-flex:1;
-overflow-y:auto;
-
-padding:30px;
-
-display:flex;
-flex-direction:column;
-gap:22px;
-
-}
-
-
-
 /* Avatar */
 
 .avatar{
@@ -1073,7 +981,21 @@ justify-content:flex-end;
 
 }
 
+.voice-container{
 
+display:flex;
+
+flex-direction:column;
+
+align-items:center;
+
+justify-content:center;
+
+gap:15px;
+
+width:100%;
+
+}
 
 .bubble{
 
@@ -1190,106 +1112,40 @@ transform:rotate(360deg)
 
 display:flex;
 
-gap:10px;
-
-padding:16px 24px 24px;
-
-background:white;
-
-}
-
-
-
-.input-container{
-
-flex:1;
-
-display:flex;
+justify-content:center;
 
 align-items:center;
 
-gap:10px;
-
-padding:8px;
-
-border-radius:22px;
+padding:25px;
 
 background:white;
 
-border:1px solid #e2e8f0;
+border-top:1px solid #e2e8f0;
+
+}
+@keyframes voicePulse{
+
+0%{
+
+transform:scale(1);
+
+box-shadow:0 0 0 0 rgba(37,99,235,.5);
 
 }
 
+70%{
 
+transform:scale(1.12);
 
-.input-container textarea{
-
-flex:1;
-
-border:none;
-
-outline:none;
-
-resize:none;
-
-padding:10px;
-
-font-size:15px;
+box-shadow:0 0 0 18px rgba(37,99,235,0);
 
 }
 
+100%{
 
+transform:scale(1);
 
-.send-btn{
-
-width:45px;
-
-height:45px;
-
-border-radius:14px;
-
-border:none;
-
-background:#2563eb;
-
-color:white;
-
-cursor:pointer;
-
-font-size:20px;
-
-}
-
-
-
-.mic-btn{
-
-width:45px;
-
-height:45px;
-
-border-radius:50%;
-
-border:1px solid #dbe4f0;
-
-background:white;
-
-}
-
-
-
-.recording{
-
-animation:pulse 1s infinite;
-
-}
-
-
-@keyframes pulse{
-
-50%{
-
-transform:scale(1.1);
+box-shadow:0 0 0 0 rgba(37,99,235,0);
 
 }
 
